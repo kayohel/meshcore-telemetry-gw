@@ -1,0 +1,52 @@
+# meshcore-telemetry-gw
+
+Polls telemetry from [MeshCore](https://meshcore.co.uk) nodes through a Wi-Fi companion and stores it in InfluxDB 2.x.
+
+```
+nodes  <--LoRa-->  TCP companion  <--TCP/IP-->  meshcore-telemetry-gw  -->  InfluxDB
+```
+
+One companion, any number of nodes, each with its own poll interval (default: 1 h).
+
+## Setup
+
+Requires Python 3.11+.
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -e ".[dev]"
+cp config.example.toml config.toml    # then edit
+```
+
+All options are described in [config.example.toml](config.example.toml). The InfluxDB token can also be set as `INFLUXDB_TOKEN`.
+
+A node only needs a name and its public key. If it is missing from the companion's contact list, the gateway adds it, because the firmware only sends requests to its contacts. The node must permit telemetry requests from the companion. Set `password` for nodes that require a login, such as repeaters.
+
+## Usage
+
+```bash
+.venv/bin/meshcore-telemetry-gw --list-contacts     # show the public keys for the config
+.venv/bin/meshcore-telemetry-gw --once --dry-run    # test: poll once, only log the readings
+.venv/bin/meshcore-telemetry-gw                     # run continuously
+```
+
+Use `-c FILE` for another config file and `-v` for debug output.
+
+The gateway always uses 3-byte path hashes: it sets the companion to this mode, which persists, and resets routes stored with shorter hashes.
+
+The gateway connects only while polling. In between, the companion is free for other clients, such as the phone app.
+
+## Data
+
+Measurement `telemetry`, one point per LPP channel:
+
+- **Tags:** `node`, `public_key` (first 12 digits), `channel`
+- **Fields:** named by LPP type, e.g. `voltage`, `temperature`, `humidity`, `gps_latitude`
+
+If a node does not reply, or InfluxDB stays unreachable after several retries, that reading is logged as failed and skipped.
+
+## Tests
+
+```bash
+.venv/bin/pytest
+```
