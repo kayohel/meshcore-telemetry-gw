@@ -1,4 +1,4 @@
-# meshcore-telemetry-gw
+# MeshCore Telemetry Gateway
 
 Polls telemetry from [MeshCore](https://meshcore.co.uk) nodes through a TCP companion and stores it in InfluxDB 2.x.
 
