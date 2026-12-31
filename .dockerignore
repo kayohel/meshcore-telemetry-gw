@@ -1,0 +1,7 @@
+# Only send what the build needs; this also keeps config.toml (secrets) out.
+*
+!pyproject.toml
+!README.md
+!src
+**/__pycache__
+**/*.egg-info
