@@ -20,7 +20,21 @@ cp config.example.toml config.toml    # then edit
 
 All options are described in [config.example.toml](config.example.toml). The InfluxDB token can also be set as `INFLUXDB_TOKEN`.
 
-A node only needs a name and its public key. If it is missing from the companion's contact list, the gateway adds it, because the firmware only sends requests to its contacts. The node must permit telemetry requests from the companion. Set `password` for nodes that require a login, such as repeaters.
+A node only needs a name and its public key. If it is missing from the companion's contact list, the gateway adds it, because the firmware only sends requests to its contacts.
+
+### Access to repeaters and sensors
+
+These nodes only answer clients they know. There are two ways to give the companion access:
+
+1. **Permission on the node (recommended):** run this command on the node's CLI, as admin:
+
+   ```
+   setperm <companion-public-key> 1
+   ```
+
+   `1` means read-only. No password is stored in the gateway, so leave `password` unset. The key is the companion's own public key, as shown in the MeshCore app.
+
+2. **Password:** set `password` for the node in `config.toml`. The gateway then logs in before each request. The password is stored in plain text.
 
 ## Usage
 
