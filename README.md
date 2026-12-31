@@ -1,6 +1,6 @@
 # meshcore-telemetry-gw
 
-Polls telemetry from [MeshCore](https://meshcore.co.uk) nodes through a Wi-Fi companion and stores it in InfluxDB 2.x.
+Polls telemetry from [MeshCore](https://meshcore.co.uk) nodes through a TCP companion and stores it in InfluxDB 2.x.
 
 ```
 nodes  <--LoRa-->  TCP companion  <--TCP/IP-->  meshcore-telemetry-gw  -->  InfluxDB
