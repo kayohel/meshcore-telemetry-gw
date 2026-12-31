@@ -107,6 +107,12 @@ async def request_telemetry(mc: MeshCore, node: Node, min_timeout: float) -> lis
     return readings
 
 
+async def get_public_key(companion: Companion) -> str:
+    """Return the companion's own public key."""
+    async with connect(companion) as mc:
+        return mc.self_info["public_key"]
+
+
 async def list_contacts(companion: Companion) -> list[dict]:
     async with connect(companion) as mc:
         result = await mc.commands.get_contacts()

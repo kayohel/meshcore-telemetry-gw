@@ -32,14 +32,15 @@ These nodes only answer clients they know. There are two ways to give the compan
    setperm <companion-public-key> 1
    ```
 
-   `1` means read-only. No password is stored in the gateway, so leave `password` unset. The key is the companion's own public key, as shown in the MeshCore app.
+   `1` means read-only. No password is stored in the gateway, so leave `password` unset. Get the companion's key with `meshcore-telemetry-gw --public-key`.
 
 2. **Password:** set `password` for the node in `config.toml`. The gateway then logs in before each request. The password is stored in plain text.
 
 ## Usage
 
 ```bash
-.venv/bin/meshcore-telemetry-gw --list-contacts     # show the public keys for the config
+.venv/bin/meshcore-telemetry-gw --public-key        # show the companion's own public key
+.venv/bin/meshcore-telemetry-gw --list-contacts     # show the public keys of known nodes
 .venv/bin/meshcore-telemetry-gw --once --dry-run    # test: poll once, only log the readings
 .venv/bin/meshcore-telemetry-gw                     # run continuously
 ```

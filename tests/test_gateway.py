@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from meshcore_telemetry_gw.companion import list_contacts
+from meshcore_telemetry_gw.companion import get_public_key, list_contacts
 from meshcore_telemetry_gw.config import (
     Companion, Config, ConfigError, Node, Polling, load_config, parse_duration,
 )
@@ -14,6 +14,7 @@ from meshcore_telemetry_gw.poller import Poller
 from meshcore_telemetry_gw.storage import to_points
 
 KEY = "ab" * 32
+OWN_KEY = "cd" * 32
 # channel 1: 4.10 V; channel 2: 21.5 degC, 50 % humidity
 LPP = bytes([1, 116, 0x01, 0x9A, 2, 103, 0x00, 0xD7, 2, 104, 100])
 
@@ -43,7 +44,7 @@ class FakeCompanion:
         sent = b"\x06\x00TAG!" + (100).to_bytes(4, "little")
         match cmd[0]:
             case 1:
-                return [b"\x05" + bytes(57) + b"fake"]
+                return [b"\x05" + bytes(3) + bytes.fromhex(OWN_KEY) + bytes(22) + b"fake"]
             case 22:
                 return [b"\x0d\x0a" + bytes(79) + bytes([self.hash_mode or 0])]
             case 4:
@@ -189,6 +190,14 @@ def test_nodes_use_their_own_interval_without_overlap():
     assert counts["slow"] == 1
     assert counts["fast"] >= 3
     assert fake.max_active == 1
+
+
+def test_get_public_key():
+    async def run():
+        async with FakeCompanion() as companion:
+            return await get_public_key(companion)
+
+    assert asyncio.run(run()) == OWN_KEY
 
 
 def test_list_contacts():
