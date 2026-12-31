@@ -5,6 +5,7 @@ services:
   gateway:
     build: .
     image: meshcore-telemetry-gw
+    pull_policy: build              # local image: always build, never pull
     restart: unless-stopped
     depends_on:
       influxdb:

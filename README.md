@@ -76,7 +76,7 @@ Inside the container, `localhost` is the container itself. If InfluxDB runs on t
 ```bash
 cp .env.example .env                  # then set the token and the passwords
 cp config.example.toml config.toml    # then edit
-docker compose up -d --build
+docker compose up -d
 ```
 
 In `config.toml`, set `url = "http://influxdb:8086"`. `org` and `bucket` must match `.env`. The token comes from `.env`.
