@@ -51,6 +51,43 @@ The gateway always uses 3-byte path hashes: it sets the companion to this mode, 
 
 The gateway connects only while polling. In between, the companion is free for other clients, such as the phone app.
 
+## Docker
+
+```bash
+docker build -t meshcore-telemetry-gw .
+docker run -d --name meshcore-telemetry-gw --restart unless-stopped \
+  -v "$PWD/config.toml:/config/config.toml:ro" meshcore-telemetry-gw
+```
+
+Create `config.toml` first. The container runs as UID 1000, which must be able to read the file; use `--user` for another UID. To pass the token from your environment, add `-e INFLUXDB_TOKEN`.
+
+Options go at the end, e.g. for a test:
+
+```bash
+docker run --rm -v "$PWD/config.toml:/config/config.toml:ro" meshcore-telemetry-gw --once --dry-run
+```
+
+Inside the container, `localhost` is the container itself. If InfluxDB runs on the same host, use the host's IP address in `url`, or add `--network host` (Linux).
+
+### Full stack with InfluxDB and Grafana
+
+[docker-compose.yaml](docker-compose.yaml) runs the gateway together with InfluxDB 2.x and Grafana:
+
+```bash
+cp .env.example .env                  # then set the token and the passwords
+cp config.example.toml config.toml    # then edit
+docker compose up -d
+```
+
+In `config.toml`, set `url = "http://influxdb:8086"`. `org` and `bucket` must match `.env`. The token comes from `.env`.
+
+- **Grafana:** <http://localhost:3000>, user `admin`. The InfluxDB data source and the dashboard *MeshCore telemetry* are already set up. The dashboard shows the latest readings and one chart per reading type. To change it permanently, edit [its JSON file](grafana/dashboards/meshcore-telemetry.json) or save a copy in Grafana.
+- **InfluxDB:** <http://localhost:8086>, user `admin`, reachable from this machine only.
+
+The InfluxDB settings and the Grafana password in `.env` are applied on the first start only. Changing them later does not change existing data. The data is kept in Docker volumes; `docker compose down -v` deletes it.
+
+To run a single command: `docker compose run --rm --no-deps gateway --list-contacts`
+
 ## Data
 
 Measurement `telemetry`, one point per LPP channel:

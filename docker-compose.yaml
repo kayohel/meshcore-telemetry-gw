@@ -1,0 +1,70 @@
+# Gateway + InfluxDB + Grafana. Settings come from .env, see .env.example.
+name: meshcore-telemetry
+
+services:
+  gateway:
+    build: .
+    image: meshcore-telemetry-gw
+    pull_policy: build              # local image: always build, never pull
+    restart: unless-stopped
+    depends_on:
+      influxdb:
+        condition: service_healthy
+    environment:
+      INFLUXDB_TOKEN: ${INFLUXDB_TOKEN:?set it in .env}
+    volumes:
+      - type: bind
+        source: ./config.toml
+        target: /config/config.toml
+        read_only: true
+        bind:
+          create_host_path: false   # fail if the file is missing
+
+  influxdb:
+    image: influxdb:2
+    restart: unless-stopped
+    environment:
+      # Only used on the first start, while the data volume is empty.
+      DOCKER_INFLUXDB_INIT_MODE: setup
+      DOCKER_INFLUXDB_INIT_USERNAME: admin
+      DOCKER_INFLUXDB_INIT_PASSWORD: ${INFLUXDB_PASSWORD:?set it in .env}
+      DOCKER_INFLUXDB_INIT_ORG: ${INFLUXDB_ORG:-home}
+      DOCKER_INFLUXDB_INIT_BUCKET: ${INFLUXDB_BUCKET:-meshcore}
+      DOCKER_INFLUXDB_INIT_ADMIN_TOKEN: ${INFLUXDB_TOKEN:?set it in .env}
+    ports:
+      - "127.0.0.1:8086:8086"       # web UI, this machine only
+    volumes:
+      - influxdb-data:/var/lib/influxdb2
+      - influxdb-config:/etc/influxdb2
+    healthcheck:
+      test: ["CMD", "influx", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+  grafana:
+    image: grafana/grafana:13.4
+    restart: unless-stopped
+    depends_on:
+      influxdb:
+        condition: service_healthy
+    environment:
+      # The password is only used on the first start.
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?set it in .env}
+      # Used in grafana/provisioning/datasources/influxdb.yaml
+      INFLUXDB_ORG: ${INFLUXDB_ORG:-home}
+      INFLUXDB_BUCKET: ${INFLUXDB_BUCKET:-meshcore}
+      INFLUXDB_TOKEN: ${INFLUXDB_TOKEN:?set it in .env}
+    ports:
+      - "3000:3000"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./grafana/dashboards:/etc/grafana/dashboards:ro
+
+volumes:
+  influxdb-data:
+  influxdb-config:
+  grafana-data:

@@ -6,3 +6,4 @@ build/
 dist/
 # contains secrets
 config.toml
+.env
