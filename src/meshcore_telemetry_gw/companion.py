@@ -89,22 +89,42 @@ async def _ensure_contact(mc: MeshCore, node: Node) -> None:
     log.info("%s: added to the companion's contacts", node.name)
 
 
-async def request_telemetry(mc: MeshCore, node: Node, min_timeout: float) -> list[dict]:
-    """Request telemetry from a node and return the decoded LPP readings."""
+async def prepare(mc: MeshCore, node: Node) -> None:
+    """Get the companion ready for a request to the node. Transmits nothing."""
     await _ensure_path_hash_mode(mc)
     await _ensure_contact(mc, node)
 
-    if node.password is not None:
-        login = await mc.commands.send_login_sync(
-            node.public_key, node.password, min_timeout=min_timeout
-        )
-        if login is None:
-            raise PollError("login failed (wrong password or no reply)")
 
+# Each function below transmits exactly one request: the poller spaces them out.
+
+
+async def login(mc: MeshCore, node: Node, min_timeout: float) -> None:
+    """Log in to a node. The node remembers this for later connections."""
+    result = await mc.commands.send_login_sync(
+        node.public_key, node.password, min_timeout=min_timeout
+    )
+    if result is None:
+        raise PollError("login failed (wrong password or no reply)")
+
+
+async def request_telemetry(mc: MeshCore, node: Node, min_timeout: float) -> list[dict]:
+    """Request telemetry from a node and return the decoded LPP readings."""
     readings = await mc.commands.req_telemetry_sync(node.public_key, min_timeout=min_timeout)
     if readings is None:
         raise PollError("no telemetry reply (out of range or access denied)")
     return readings
+
+
+async def request_stats(mc: MeshCore, node: Node, min_timeout: float) -> dict:
+    """Request the radio and packet stats from a repeater.
+
+    STATS_TYPE_RADIO and STATS_TYPE_PACKETS only exist on the companion and
+    serial interfaces. Over the air, one status reply contains both.
+    """
+    status = await mc.commands.req_status_sync(node.public_key, min_timeout=min_timeout)
+    if status is None:
+        raise PollError("no stats reply (out of range, access denied or not a repeater)")
+    return status
 
 
 async def get_public_key(companion: Companion) -> str:

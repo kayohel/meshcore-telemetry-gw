@@ -13,6 +13,7 @@ interval = "1h"             # default for nodes without their own interval
 attempts = 3                # tries per poll
 retry_delay = "30s"
 min_timeout = "15s"         # wait at least this long for a reply
+request_delay = "10s"       # minimum pause between any two radio requests, for all nodes together
 
 # One block per node. Get the public keys with: meshcore-telemetry-gw --list-contacts
 [[nodes]]
@@ -24,3 +25,4 @@ name = "hilltop-repeater"
 public_key = "0000000000000000000000000000000000000000000000000000000000000002"
 interval = "15m"            # "90s", "15m", "1h", "1d" or a number of seconds
 password = "guest-password" # optional; better: grant access with setperm, see README
+stats = true                # also fetch radio and packet stats, repeaters only; default: false

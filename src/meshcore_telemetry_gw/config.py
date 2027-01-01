@@ -32,6 +32,7 @@ class Polling:
     attempts: int
     retry_delay: float
     min_timeout: float
+    request_delay: float = 10
 
 
 @dataclass(frozen=True)
@@ -40,6 +41,7 @@ class Node:
     public_key: str
     interval: float
     password: str | None
+    stats: bool = False
 
 
 @dataclass(frozen=True)
@@ -80,7 +82,11 @@ def _parse_node(raw: dict, default_interval: object) -> Node:
     password = raw.get("password")
     if password is not None and not isinstance(password, str):
         raise ConfigError(f"{where}: password must be a string")
-    return Node(name, public_key, parse_duration(raw.get("interval", default_interval)), password)
+    stats = raw.get("stats", False)
+    if not isinstance(stats, bool):
+        raise ConfigError(f"{where}: stats must be true or false")
+    interval = parse_duration(raw.get("interval", default_interval))
+    return Node(name, public_key, interval, password, stats)
 
 
 def load_config(path: Path, with_influx: bool = True) -> Config:
@@ -119,6 +125,7 @@ def load_config(path: Path, with_influx: bool = True) -> Config:
             attempts=attempts,
             retry_delay=parse_duration(polling.get("retry_delay", "30s")),
             min_timeout=parse_duration(polling.get("min_timeout", "15s")),
+            request_delay=parse_duration(polling.get("request_delay", "10s")),
         ),
         nodes=nodes,
     )
