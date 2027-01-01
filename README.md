@@ -34,7 +34,13 @@ These nodes only answer clients they know. There are two ways to give the compan
 
    `1` means read-only. No password is stored in the gateway, so leave `password` unset. Get the companion's key with `meshcore-telemetry-gw --public-key`.
 
-2. **Password:** set `password` for the node in `config.toml`. The gateway then logs in before each request. The password is stored in plain text.
+2. **Password:** set `password` for the node in `config.toml`. The gateway then logs in at the start of each poll, which is one more radio request. The password is stored in plain text.
+
+### Repeater stats
+
+Set `stats = true` for a repeater to also fetch its radio and packet stats. This takes one extra radio request per poll. If the telemetry request fails, the stats are skipped for that poll.
+
+Only repeaters are supported: sensors do not answer this request, and room servers reply in a slightly different format.
 
 ## Usage
 
@@ -50,6 +56,12 @@ Use `-c FILE` for another config file and `-v` for debug output.
 The gateway always uses 3-byte path hashes: it sets the companion to this mode, which persists, and resets routes stored with shorter hashes.
 
 The gateway connects only while polling. In between, the companion is free for other clients, such as the phone app.
+
+### Airtime
+
+The gateway sends one radio request at a time and waits at least `request_delay` (default: 10 s) between the end of one request and the start of the next. This applies across all nodes and includes logins and retries.
+
+A poll takes one request, plus one with `password` and one with `stats = true`. Choose intervals that leave enough time: 10 nodes with stats need 20 requests, so more than 3 minutes per round with the default delay, plus the time for the replies. If the intervals are too short, polls run late.
 
 ## Docker
 
@@ -81,7 +93,7 @@ docker compose up -d
 
 In `config.toml`, set `url = "http://influxdb:8086"`. `org` and `bucket` must match `.env`. The token comes from `.env`.
 
-- **Grafana:** <http://localhost:3000>, user `admin`. The InfluxDB data source and the dashboard *MeshCore telemetry* are already set up. The dashboard shows the latest readings and one chart per reading type. To change it permanently, edit [its JSON file](grafana/dashboards/meshcore-telemetry.json) or save a copy in Grafana.
+- **Grafana:** <http://localhost:3000>, user `admin`. The InfluxDB data source and the dashboard *MeshCore telemetry* are already set up. The dashboard shows the latest readings and one chart per reading type. The *Repeater stats* section needs nodes with `stats = true`; it shows packet counters and airtime as rates, so it takes two polls until they appear. To change it permanently, edit [its JSON file](grafana/dashboards/meshcore-telemetry.json) or save a copy in Grafana.
 - **InfluxDB:** <http://localhost:8086>, user `admin`, reachable from this machine only.
 
 The InfluxDB settings and the Grafana password in `.env` are applied on the first start only. Changing them later does not change existing data. The data is kept in Docker volumes; `docker compose down -v` deletes it.
@@ -94,6 +106,13 @@ Measurement `telemetry`, one point per LPP channel:
 
 - **Tags:** `node`, `public_key` (first 12 digits), `channel`
 - **Fields:** named by LPP type, e.g. `voltage`, `temperature`, `humidity`, `gps_latitude`
+
+With `stats = true`, one point each in two more measurements, with the tags `node` and `public_key`:
+
+- **`stats_radio`:** `noise_floor` (dBm), `last_rssi` (dBm), `last_snr` (dB), `tx_air_secs`, `rx_air_secs`
+- **`stats_packets`:** `recv`, `sent`, `flood_tx`, `direct_tx`, `flood_rx`, `direct_rx`, `recv_errors` (firmware 1.12 or later)
+
+The airtime and packet values are counters that restart at 0 when the repeater reboots.
 
 If a node does not reply, or InfluxDB stays unreachable after several retries, that reading is logged as failed and skipped.
 

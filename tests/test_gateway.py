@@ -1,6 +1,7 @@
 """End-to-end tests against a fake TCP companion."""
 
 import asyncio
+import struct
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -17,18 +18,24 @@ KEY = "ab" * 32
 OWN_KEY = "cd" * 32
 # channel 1: 4.10 V; channel 2: 21.5 degC, 50 % humidity
 LPP = bytes([1, 116, 0x01, 0x9A, 2, 103, 0x00, 0xD7, 2, 104, 100])
+# The firmware's struct RepeaterStats
+STATUS = struct.pack("<HHhhIIIIIIIIHhHHII", 4100, 0, -117, -90, 1000, 200, 30, 86400,
+                     150, 50, 900, 100, 0, -26, 1, 2, 400, 7)
 
 
 class FakeCompanion:
     """Speaks just enough of the companion protocol for one telemetry poll."""
 
-    def __init__(self, ignore_requests=0, known=True, full=False, hash_mode=2, path_len=0):
+    def __init__(self, ignore_requests=0, known=True, full=False, hash_mode=2, path_len=0,
+                 status=STATUS):
         self.ignore_requests = ignore_requests
         self.known = known
         self.full = full
         self.hash_mode = hash_mode  # None: not supported
         self.path_len = path_len
+        self.status = status  # None: no reply
         self.commands = []
+        self.transmits = []  # times
         self.active = self.max_active = 0
 
     async def __aenter__(self):
@@ -67,7 +74,10 @@ class FakeCompanion:
             case 26:
                 return [sent, b"\x85\x00" + cmd[1:7]]
             case 50:
-                assert cmd[1:34] == bytes.fromhex(KEY) + b"\x03"
+                assert cmd[1:33] == bytes.fromhex(KEY)
+                if cmd[33] == 1:
+                    return [sent] + ([b"\x8c\x00TAG!" + self.status] if self.status else [])
+                assert cmd[33] == 3
                 if self.ignore_requests:
                     self.ignore_requests -= 1
                     return [sent]
@@ -81,6 +91,8 @@ class FakeCompanion:
                 header = await reader.readexactly(3)
                 cmd = await reader.readexactly(int.from_bytes(header[1:], "little"))
                 self.commands.append(cmd)
+                if cmd[0] in (26, 50):
+                    self.transmits.append(asyncio.get_running_loop().time())
                 for reply in self._replies(cmd):
                     writer.write(b">" + len(reply).to_bytes(2, "little") + reply)
                     await writer.drain()
@@ -93,7 +105,8 @@ class FakeCompanion:
 
 
 def make_config(companion, *nodes):
-    return Config(companion, None, Polling(attempts=2, retry_delay=0.05, min_timeout=0.3), list(nodes))
+    return Config(companion, None, Polling(attempts=2, retry_delay=0.05, min_timeout=0.3, request_delay=0.05),
+                  list(nodes))
 
 
 def poll_once(fake, node):
@@ -118,7 +131,81 @@ def test_poll_retries_and_logs_in():
     ok, lines = poll_once(fake, Node("s", KEY, 3600, "secret"))
     assert ok and len(lines) == 2
     logins = [c for c in fake.commands if c[0] == 26]
-    assert len(logins) == 2 and logins[0].endswith(b"secret")
+    assert len(logins) == 1 and logins[0].endswith(b"secret")
+    assert request_types(fake) == [3, 3]
+
+
+def request_types(fake):
+    return [c[33] for c in fake.commands if c[0] == 50]
+
+
+def test_stats_are_off_by_default():
+    fake = FakeCompanion()
+    poll_once(fake, Node("s", KEY, 3600, None))
+    assert request_types(fake) == [3]
+
+
+def test_poll_writes_stats():
+    fake = FakeCompanion()
+    ok, lines = poll_once(fake, Node("s", KEY, 3600, None, stats=True))
+    assert ok and len(lines) == 4
+    assert request_types(fake) == [3, 1]
+    assert lines[2].startswith(
+        "stats_radio,node=s,public_key=abababababab "
+        "last_rssi=-90,last_snr=-6.5,noise_floor=-117,rx_air_secs=400,tx_air_secs=30 ")
+    assert lines[3].startswith(
+        "stats_packets,node=s,public_key=abababababab direct_rx=100,direct_tx=50,"
+        "flood_rx=900,flood_tx=150,recv=1000,recv_errors=7,sent=200 ")
+
+
+def test_stats_from_old_firmware_have_no_recv_errors():
+    fake = FakeCompanion(status=STATUS[:-4])
+    ok, lines = poll_once(fake, Node("s", KEY, 3600, None, stats=True))
+    assert ok and len(lines) == 4
+    assert "recv_errors" not in lines[3]
+
+
+def test_telemetry_is_kept_if_stats_fail():
+    fake = FakeCompanion(status=None)
+    ok, lines = poll_once(fake, Node("s", KEY, 3600, None, stats=True))
+    assert not ok
+    assert len(lines) == 2
+    assert request_types(fake) == [3, 1, 1]  # only the stats are retried
+
+
+def test_stats_are_skipped_if_telemetry_fails():
+    fake = FakeCompanion(ignore_requests=2)
+    ok, lines = poll_once(fake, Node("s", KEY, 3600, None, stats=True))
+    assert not ok and not lines
+    assert request_types(fake) == [3, 3]
+
+
+def test_request_delay_applies_to_all_transmits():
+    fake = FakeCompanion(ignore_requests=1)  # includes a retry
+    nodes = [Node("a", KEY, 3600, "secret", stats=True), Node("b", KEY, 3600, None)]
+    delay = 1.2  # longer than a disconnect and a retry_delay
+
+    async def run():
+        async with fake as companion:
+            polling = Polling(attempts=2, retry_delay=0.05, min_timeout=0.3, request_delay=delay)
+            poller = Poller(Config(companion, None, polling, nodes), lambda p: None)
+            return await asyncio.gather(*(poller.poll(n) for n in nodes))
+
+    assert asyncio.run(run()) == [True, True]
+    times = fake.transmits
+    assert len(times) == 5  # login, 2x telemetry, 1 retry, stats
+    assert all(later - earlier >= delay for earlier, later in zip(times, times[1:]))
+
+
+def test_no_delay_if_nothing_was_transmitted():
+    async def run():
+        async with FakeCompanion(known=False, full=True) as companion:
+            node = Node("s", KEY, 3600, None)
+            polling = Polling(attempts=2, retry_delay=0.05, min_timeout=0.3, request_delay=60)
+            async with asyncio.timeout(10):
+                return await Poller(Config(companion, None, polling, [node]), lambda p: None).poll(node)
+
+    assert asyncio.run(run()) is False
 
 
 def test_poll_adds_missing_contact():
@@ -221,6 +308,22 @@ def test_example_config(monkeypatch):
     assert config.companion == Companion("192.168.1.50", 5000)
     assert config.influx.token == "from-env"
     assert [n.interval for n in config.nodes] == [3600, 900]
+    assert [n.stats for n in config.nodes] == [False, True]
+    assert config.polling.request_delay == 10
+
+
+def test_stats_options(tmp_path):
+    path = tmp_path / "config.toml"
+    text = f'[companion]\nhost = "h"\n[[nodes]]\nname = "s"\npublic_key = "{KEY}"\n'
+    path.write_text(text)
+    config = load_config(path)
+    assert config.polling.request_delay == 10 and config.nodes[0].stats is False
+    path.write_text('[polling]\nrequest_delay = "2m"\n' + text + "stats = true\n")
+    config = load_config(path)
+    assert config.polling.request_delay == 120 and config.nodes[0].stats is True
+    path.write_text(text + 'stats = "yes"\n')
+    with pytest.raises(ConfigError, match="stats"):
+        load_config(path)
 
 
 def test_token_only_needed_for_writing(monkeypatch):
